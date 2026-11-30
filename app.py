@@ -219,11 +219,17 @@ def create_mini_50ema_chart(df, short_name):
     line_color = "#00C853" if latest_val >= 50 else "#FF3D00"
     fill_color = "rgba(0, 200, 83, 0.12)" if latest_val >= 50 else "rgba(255, 61, 0, 0.12)"
     
-    fig.add_trace(go.Scatter(
+        fig.add_trace(go.Scatter(
         x=df['Date'], y=df['50 EMA'], mode='lines',
         line=dict(color=line_color, width=2), fill='tozeroy', fillcolor=fill_color,
         hovertemplate=f"<b>{short_name} 50 EMA:</b> %{{y}}%<extra></extra>"
     ))
+    fig.add_trace(go.Scatter(
+        x=[df['Date'].iloc[-1]], y=[latest_val], mode='markers',
+        marker=dict(color=line_color, size=5),
+        hoverinfo='skip'
+    ))
+
     fig.add_trace(go.Scatter(
         x=df['Date'], y=df['10_SMA_for_50_EMA'], mode='lines',
         line=dict(color='#2c3e50', width=1, dash='dot'),
@@ -232,7 +238,7 @@ def create_mini_50ema_chart(df, short_name):
     fig.add_hline(y=50, line_dash="dot", line_color="gray", line_width=0.8)
     fig.update_layout(
         title=dict(text=f"<b>{short_name}</b> ({latest_val:.0f}%)", font=dict(size=11), x=0.04, y=0.92),
-        height=95, margin=dict(l=4, r=10, t=22, b=4),
+         height=95, margin=dict(l=4, r=20, t=22, b=4),
         xaxis=dict(visible=False), yaxis=dict(visible=False, range=[0, 100]),
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
         showlegend=False, hovermode="x unified"
