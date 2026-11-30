@@ -4,13 +4,17 @@ import pandas as pd
 import plotly.graph_objects as go
 from datetime import datetime, timedelta
 
-# 1. Page Configuration & App Headers
 st.set_page_config(page_title="NSE Multi-Sector Breadth Terminal", layout="wide")
-st.title("🏛️ NSE Multi-Sector Breadth Analytics Terminal")
-st.markdown("### Dynamic Sector Rotation Tracker: Fully Automated Smooth Indicators")
-st.markdown("---")
 
-# Sidebar Controls
+st.markdown("""
+    <style>
+        .block-container {
+            padding-top: 1.5rem;
+            padding-bottom: 1rem;
+        }
+    </style>
+""", unsafe_allow_html=True)
+
 st.sidebar.header("🎯 Terminal Controls")
 
 if st.sidebar.button("🔄 Clear Cache & Refresh Terminal"):
@@ -111,6 +115,21 @@ SECTOR_MAP = {
     "Nifty 50 Core": ['RELIANCE.NS', 'TCS.NS', 'HDFCBANK.NS', 'BHARTIARTL.NS', 'ICICIBANK.NS', 'INFY.NS', 'SBI.NS', 'ITC.NS', 'AXISBANK.NS', 'LT.NS', 'HCLTECH.NS', 'MARUTI.NS', 'ULTRACEMCO.NS', 'SUNPHARMA.NS', 'JSWSTEEL.NS', 'NTPC.NS']
 }
 
+TOP_GRID_SECTORS = [
+    ("IT", "IT (Information Technology)"),
+    ("Auto", "Auto & Ancillaries"),
+    ("Metal", "Metal & Mining"),
+    ("Pharma", "Healthcare & Pharma"),
+    ("Realty", "Realty (Real Estate)"),
+    ("Defence", "Defence & Aerospace"),
+    ("Tourism", "Tourism, Hotels & Aviation"),
+    ("Chemicals", "Chemicals & Fertilizers"),
+    ("Energy", "Oil & Gas / Energy"),
+    ("Cap Markets", "Capital Markets & Exchanges"),
+    ("BFSI", "Finance & Banking (BFSI)"),
+    ("Consumer", "Consumer Durables & Retail")
+]
+
 selected_sector = st.sidebar.selectbox("🏛️ Select Market Sector:", list(SECTOR_MAP.keys()))
 
 max_end_date = datetime.today()
@@ -124,165 +143,169 @@ def calculate_ema(series, length):
     return series.ewm(span=length, adjust=False).mean()
 
 @st.cache_data(ttl=600)
-def get_upgraded_breadth_data(sector_name):
-    selected_tickers = SECTOR_MAP[sector_name]
+def get_all_sectors_breadth():
+    all_unique_tickers = list(set(t for tickers in SECTOR_MAP.values() for t in tickers))
     end_date = datetime.today() + timedelta(days=1)
-    # 🚀 FIXED BUFFER: Set background memory to 450 days to perfectly fit 200 EMA calculation without dynamic drops
-    start_date = end_date - timedelta(days=450) 
-    flat_records = list()
-    progress_bar = st.progress(0)
+    start_date = end_date - timedelta(days=450)
     
-    for i, ticker in enumerate(selected_tickers):
-        try:
-            df = yf.Ticker(ticker).history(start=start_date, end=end_date, auto_adjust=True)
-            if not df.empty and len(df) >= 200:
-                df['EMA_10'] = calculate_ema(df['Close'], 10)
-                df['EMA_20'] = calculate_ema(df['Close'], 20)
-                df['EMA_50'] = calculate_ema(df['Close'], 50)
-                df['EMA_200'] = calculate_ema(df['Close'], 200)
-                
-                # 🚀 SYSTEM SAFEGUARD: Dynamic backfill values to secure 200 EMA lines from crashing
-                df.ffill(inplace=True)
-                df.dropna(subset=['Close', 'EMA_10', 'EMA_20', 'EMA_50', 'EMA_200'], inplace=True)
-                
-                for date, row in df.iterrows():
-                    flat_records.append({
-                        'Date': date.strftime('%Y-%m-%d'),
-                        'Ticker': ticker,
-                        'Above_10': 1 if row['Close'] > row['EMA_10'] else 0,
-                        'Above_20': 1 if row['Close'] > row['EMA_20'] else 0,
-                        'Above_50': 1 if row['Close'] > row['EMA_50'] else 0,
-                        'Above_200': 1 if row['Close'] > row['EMA_200'] else 0
-                    })
-        except Exception:
+    raw_data = yf.download(all_unique_tickers, start=start_date, end=end_date, auto_adjust=True, progress=False, threads=True)
+    close_df = raw_data['Close'] if isinstance(raw_data.columns, pd.MultiIndex) else raw_data
+    
+    above_10, above_20, above_50, above_200, valid_mask = {}, {}, {}, {}, {}
+    
+    for ticker in close_df.columns:
+        series = close_df[ticker].ffill()
+        if series.dropna().shape[0] >= 200:
+            ema10 = calculate_ema(series, 10)
+            ema20 = calculate_ema(series, 20)
+            ema50 = calculate_ema(series, 50)
+            ema200 = calculate_ema(series, 200)
+            
+            is_valid = series.notna() & ema200.notna()
+            valid_mask[ticker] = is_valid.astype(int)
+            above_10[ticker] = ((series > ema10) & is_valid).astype(int)
+            above_20[ticker] = ((series > ema20) & is_valid).astype(int)
+            above_50[ticker] = ((series > ema50) & is_valid).astype(int)
+            above_200[ticker] = ((series > ema200) & is_valid).astype(int)
+
+    df_valid = pd.DataFrame(valid_mask)
+    df_a10 = pd.DataFrame(above_10)
+    df_a20 = pd.DataFrame(above_20)
+    df_a50 = pd.DataFrame(above_50)
+    df_a200 = pd.DataFrame(above_200)
+    
+    sector_results = {}
+    for sector_name, tickers in SECTOR_MAP.items():
+        avail_tickers = [t for t in tickers if t in df_valid.columns]
+        if not avail_tickers:
+            sector_results[sector_name] = pd.DataFrame()
             continue
-        progress_bar.progress((i + 1) / len(selected_tickers))
+            
+        total_active = df_valid[avail_tickers].sum(axis=1)
+        grouped = pd.DataFrame({
+            'Date': df_valid.index.strftime('%Y-%m-%d'),
+            'Total_Active': total_active.values,
+            'A10': df_a10[avail_tickers].sum(axis=1).values,
+            'A20': df_a20[avail_tickers].sum(axis=1).values,
+            'A50': df_a50[avail_tickers].sum(axis=1).values,
+            'A200': df_a200[avail_tickers].sum(axis=1).values
+        })
         
-    progress_bar.empty()
-    if not flat_records:
-        return pd.DataFrame()
+        min_required_stocks = max(2, int(grouped['Total_Active'].max() * 0.3))
+        grouped = grouped[grouped['Total_Active'] >= min_required_stocks].copy()
         
-    master_df = pd.DataFrame(flat_records)
-    grouped = master_df.groupby('Date').agg(
-        Total_Active=('Ticker', 'count'),
-        A10=('Above_10', 'sum'),
-        A20=('Above_20', 'sum'),
-        A50=('Above_50', 'sum'),
-        A200=('Above_200', 'sum')
-    ).reset_index()
-    
-    # Secure data boundary parameters
-    min_required_stocks = max(2, int(grouped['Total_Active'].max() * 0.3))
-    grouped = grouped[grouped['Total_Active'] >= min_required_stocks].copy()
-    
-    grouped['10 EMA'] = round((grouped['A10'] / grouped['Total_Active']) * 100, 2)
-    grouped['20 EMA'] = round((grouped['A20'] / grouped['Total_Active']) * 100, 2)
-    grouped['50 EMA'] = round((grouped['A50'] / grouped['Total_Active']) * 100, 2)
-    grouped['200 EMA'] = round((grouped['A200'] / grouped['Total_Active']) * 100, 2)
-    
-    # 🚀 Fixed tracking calculations for moving average lines
-    grouped['10_SMA_for_10_EMA'] = round(grouped['10 EMA'].rolling(window=10).mean(), 2)
-    grouped['10_SMA_for_20_EMA'] = round(grouped['20 EMA'].rolling(window=10).mean(), 2)
-    grouped['10_SMA_for_50_EMA'] = round(grouped['50 EMA'].rolling(window=10).mean(), 2)
-    grouped['10_SMA_for_200_EMA'] = round(grouped['200 EMA'].rolling(window=10).mean(), 2)
-    
-    return grouped
+        grouped['10 EMA'] = round((grouped['A10'] / grouped['Total_Active']) * 100, 2)
+        grouped['20 EMA'] = round((grouped['A20'] / grouped['Total_Active']) * 100, 2)
+        grouped['50 EMA'] = round((grouped['A50'] / grouped['Total_Active']) * 100, 2)
+        grouped['200 EMA'] = round((grouped['A200'] / grouped['Total_Active']) * 100, 2)
+        
+        grouped['10_SMA_for_10_EMA'] = round(grouped['10 EMA'].rolling(window=10).mean(), 2)
+        grouped['10_SMA_for_20_EMA'] = round(grouped['20 EMA'].rolling(window=10).mean(), 2)
+        grouped['10_SMA_for_50_EMA'] = round(grouped['50 EMA'].rolling(window=10).mean(), 2)
+        grouped['10_SMA_for_200_EMA'] = round(grouped['200 EMA'].rolling(window=10).mean(), 2)
+        
+        sector_results[sector_name] = grouped
+        
+    return sector_results
 
-with st.spinner(f"Downloading data safely... Please wait."):
-    df_breadth_raw = get_upgraded_breadth_data(selected_sector)
-
-def create_individual_plot(df, column_name, sma_column_name, color):
+with st.spinner("Scanning all NSE sectors for 50 EMA momentum..."):
+    all_sector_data = get_all_sectors_breadth()
+def create_mini_50ema_chart(df, short_name):
     fig = go.Figure()
+    if df.empty:
+        fig.update_layout(title=f"<b>{short_name}</b> (N/A)", height=95, margin=dict(l=2, r=2, t=22, b=2))
+        return fig
+        
+    latest_val = df['50 EMA'].iloc[-1]
+    line_color = "#00C853" if latest_val >= 50 else "#FF3D00"
+    fill_color = "rgba(0, 200, 83, 0.12)" if latest_val >= 50 else "rgba(255, 61, 0, 0.12)"
     
-    # Sector Breadth Line
     fig.add_trace(go.Scatter(
-        x=df['Date'], 
-        y=df[column_name], 
-        mode='lines', 
-        name=column_name, 
-        line=dict(color=color, width=2.5),
-        hovertemplate="<b>Breadth:</b> %{y}%<extra></extra>"
+        x=df['Date'], y=df['50 EMA'], mode='lines',
+        line=dict(color=line_color, width=2), fill='tozeroy', fillcolor=fill_color,
+        hovertemplate=f"<b>{short_name} 50 EMA:</b> %{{y}}%<extra></extra>"
     ))
-    
-    # 10 SMA Dash Line
     fig.add_trace(go.Scatter(
-        x=df['Date'], 
-        y=df[sma_column_name], 
-        mode='lines', 
-        name="10 SMA Line", 
-        line=dict(color='#2c3e50', width=1.5, dash='dot'),
+        x=df['Date'], y=df['10_SMA_for_50_EMA'], mode='lines',
+        line=dict(color='#2c3e50', width=1, dash='dot'),
         hovertemplate="<b>10 SMA:</b> %{y}%<extra></extra>"
     ))
-    
-    # Transparent Hover Label Settings
+    fig.add_hline(y=50, line_dash="dot", line_color="gray", line_width=0.8)
     fig.update_layout(
-        title=f"<b>{column_name} Breadth + 10 SMA</b>", 
-        xaxis_title="Date", 
-        yaxis_title="% Stocks", 
-        template="plotly_white", 
-        height=310,
-        hovermode="x unified",  
-        hoverlabel=dict(
-            bgcolor="rgba(0,0,0,0)",       # 🎯 100% Transparent Background
-            bordercolor="rgba(0,0,0,0)",   # No Border Box
-            font=dict(color="#2c3e50", size=12) # Dark Text for clarity
-        ),
-        spikedistance=-1,       
-        xaxis=dict(
-            showspikes=True,    
-            spikethickness=1,
-            spikedash="dash",
-            spikemode="across"
-        )
+        title=dict(text=f"<b>{short_name}</b> ({latest_val:.0f}%)", font=dict(size=11), x=0.04, y=0.92),
+        height=95, margin=dict(l=2, r=2, t=22, b=2),
+        xaxis=dict(visible=False), yaxis=dict(visible=False, range=[0, 100]),
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        showlegend=False, hovermode="x unified"
     )
     return fig
 
+row1_cols = st.columns(6)
+for idx, col in enumerate(row1_cols):
+    short_name, full_name = TOP_GRID_SECTORS[idx]
+    df_mini = all_sector_data.get(full_name, pd.DataFrame()).tail(180)
+    with col:
+        with st.container(border=True):
+            st.plotly_chart(create_mini_50ema_chart(df_mini, short_name), use_container_width=True, config={'displayModeBar': False})
+
+row2_cols = st.columns(6)
+for idx, col in enumerate(row2_cols):
+    short_name, full_name = TOP_GRID_SECTORS[idx + 6]
+    df_mini = all_sector_data.get(full_name, pd.DataFrame()).tail(180)
+    with col:
+        with st.container(border=True):
+            st.plotly_chart(create_mini_50ema_chart(df_mini, short_name), use_container_width=True, config={'displayModeBar': False})
+
+st.markdown("---")
+df_breadth_raw = all_sector_data.get(selected_sector, pd.DataFrame()).copy()
+
+def create_individual_plot(df, column_name, sma_column_name, color):
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=df['Date'], y=df[column_name], mode='lines', name=column_name, line=dict(color=color, width=2.5), hovertemplate="<b>Breadth:</b> %{y}%<extra></extra>"))
+    fig.add_trace(go.Scatter(x=df['Date'], y=df[sma_column_name], mode='lines', name="10 SMA Line", line=dict(color='#2c3e50', width=1.5, dash='dot'), hovertemplate="<b>10 SMA:</b> %{y}%<extra></extra>"))
+    fig.update_layout(
+        title=f"<b>{column_name} Breadth + 10 SMA</b>", xaxis_title="Date", yaxis_title="% Stocks",
+        template="plotly_white", height=310, hovermode="x unified",
+        hoverlabel=dict(bgcolor="rgba(0,0,0,0)", bordercolor="rgba(0,0,0,0)", font=dict(color="#2c3e50", size=12)),
+        spikedistance=-1, xaxis=dict(showspikes=True, spikethickness=1, spikedash="dash", spikemode="across")
+    )
+    return fig
 
 df_breadth_raw['Date_Parsed'] = pd.to_datetime(df_breadth_raw['Date'])
 mask = (df_breadth_raw['Date_Parsed'].dt.date >= start_filter) & (df_breadth_raw['Date_Parsed'].dt.date <= end_filter)
 df_breadth = df_breadth_raw.loc[mask].copy()
 
 st.markdown(f"### 📊 Sector Breadth Matrix: {selected_sector} Sector Scan")
-
-# 🚀 FLAT DISPLAY CONFIGURATION: Renders all four charts seamlessly
 st.plotly_chart(create_individual_plot(df_breadth, '10 EMA', '10_SMA_for_10_EMA', '#e74c3c'), use_container_width=True)
 st.plotly_chart(create_individual_plot(df_breadth, '20 EMA', '10_SMA_for_20_EMA', '#e67e22'), use_container_width=True)
 st.plotly_chart(create_individual_plot(df_breadth, '50 EMA', '10_SMA_for_50_EMA', '#f1c40f'), use_container_width=True)
 st.plotly_chart(create_individual_plot(df_breadth, '200 EMA', '10_SMA_for_200_EMA', '#2ecc71'), use_container_width=True)
-st.markdown("---") 
-latest_row = df_breadth.iloc[-1] 
 
-st.markdown(f"#### 🎯 Current {selected_sector} Breadth Status (As of Last Trade Date: {latest_row['Date']})") 
+st.markdown("---")
+latest_row = df_breadth.iloc[-1]
+st.markdown(f"#### 🎯 Current {selected_sector} Breadth Status (As of Last Trade Date: {latest_row['Date']})")
 
-m_col1, m_col2, m_col3, m_col4 = st.columns(4) 
-m_col1.metric("Above 10 EMA", f"{latest_row['10 EMA']}%") 
-m_col2.metric("Above 20 EMA", f"{latest_row['20 EMA']}%") 
-m_col3.metric("Above 50 EMA", f"{latest_row['50 EMA']}%") 
-m_col4.metric("Above 200 EMA", f"{latest_row['200 EMA']}%") 
+m_col1, m_col2, m_col3, m_col4 = st.columns(4)
+m_col1.metric("Above 10 EMA", f"{latest_row['10 EMA']}%")
+m_col2.metric("Above 20 EMA", f"{latest_row['20 EMA']}%")
+m_col3.metric("Above 50 EMA", f"{latest_row['50 EMA']}%")
+m_col4.metric("Above 200 EMA", f"{latest_row['200 EMA']}%")
 
-st.markdown("#### ⚡ Sector Momentum Signal") 
-breadth_50 = latest_row['50 EMA'] 
+st.markdown("#### ⚡ Sector Momentum Signal")
+breadth_50 = latest_row['50 EMA']
+if breadth_50 >= 80:
+    st.error(f"🔴 Extreme Overbought Zone ({breadth_50}%) - Sector peak levels par hai, new setups me stoploss tightly trail karein.")
+elif breadth_50 >= 60:
+    st.success(f"🟢 Strong Bullish Momentum ({breadth_50}%) - Trend dynamic mode me hai, momentum breakout setup follow karein.")
+elif breadth_50 <= 20:
+    st.info(f"🔵 Extreme Oversold Zone ({breadth_50}%) - High margin of safety area, quality value stocks long accumulate karein.")
+else:
+    st.warning(f"🟡 Neutral Consolidated Market ({breadth_50}%) - Range bound structure inside sector, trace alpha stocks.")
 
-if breadth_50 >= 80: 
-    st.error(f"🔴 Extreme Overbought Zone ({breadth_50}%) - Sector peak levels par hai, new setups me stoploss tightly trail karein.") 
-elif breadth_50 >= 60: 
-    st.success(f"🟢 Strong Bullish Momentum ({breadth_50}%) - Trend dynamic mode me hai, momentum breakout setup follow karein.") 
-elif breadth_50 <= 20: 
-    st.info(f"🔵 Extreme Oversold Zone ({breadth_50}%) - High margin of safety area, quality value stocks long accumulate karein.") 
-else: 
-    st.warning(f"🟡 Neutral Consolidated Market ({breadth_50}%) - Range bound structure inside sector, trace alpha stocks.") 
-
-st.markdown("---") 
-st.markdown("### 📋 Filtered Historical Data Table") 
-
-final_table = df_breadth[['Date', '10 EMA', '20 EMA', '50 EMA', '200 EMA']].iloc[::-1] 
-csv_data = final_table.to_csv(index=False).encode('utf-8') 
-
-st.download_button(
-    label="📥 Download Sector Excel Data (CSV)", 
-    data=csv_data, 
-    file_name=f"NSE_{selected_sector}_Breadth.csv", 
-    mime="text/csv"
-) 
-
+st.markdown("---")
+st.markdown("### 📋 Filtered Historical Data Table")
+final_table = df_breadth[['Date', '10 EMA', '20 EMA', '50 EMA', '200 EMA']].iloc[::-1]
+csv_data = final_table.to_csv(index=False).encode('utf-8')
+st.download_button(label="📥 Download Sector Excel Data (CSV)", data=csv_data, file_name=f"NSE_{selected_sector}_Breadth.csv", mime="text/csv")
 st.dataframe(final_table, use_container_width=True)
+
