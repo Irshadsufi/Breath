@@ -145,17 +145,17 @@ def calculate_ema(series, length):
 @st.cache_data(ttl=600)
 def get_all_sectors_breadth():
     all_unique_tickers = list(set(t for tickers in SECTOR_MAP.values() for t in tickers))
-    end_date = datetime.today() + timedelta(days=1)
-    start_date = end_date - timedelta(days=450)
     
-    raw_data = yf.download(all_unique_tickers, start=start_date, end=end_date, auto_adjust=True, progress=False, threads=True)
+    raw_data = yf.download(all_unique_tickers, period="2y", auto_adjust=True, progress=False, threads=True)
     close_df = raw_data['Close'] if isinstance(raw_data.columns, pd.MultiIndex) else raw_data
+    close_df = close_df.sort_index()
+    close_df.dropna(how='all', inplace=True)
     
     above_10, above_20, above_50, above_200, valid_mask = {}, {}, {}, {}, {}
     
     for ticker in close_df.columns:
         series = close_df[ticker].ffill()
-        if series.dropna().shape[0] >= 200:
+        if series.dropna().shape >= 200:
             ema10 = calculate_ema(series, 10)
             ema20 = calculate_ema(series, 20)
             ema50 = calculate_ema(series, 50)
@@ -168,11 +168,11 @@ def get_all_sectors_breadth():
             above_50[ticker] = ((series > ema50) & is_valid).astype(int)
             above_200[ticker] = ((series > ema200) & is_valid).astype(int)
 
-    df_valid = pd.DataFrame(valid_mask)
-    df_a10 = pd.DataFrame(above_10)
-    df_a20 = pd.DataFrame(above_20)
-    df_a50 = pd.DataFrame(above_50)
-    df_a200 = pd.DataFrame(above_200)
+    df_valid = pd.DataFrame(valid_mask, index=close_df.index)
+    df_a10 = pd.DataFrame(above_10, index=close_df.index)
+    df_a20 = pd.DataFrame(above_20, index=close_df.index)
+    df_a50 = pd.DataFrame(above_50, index=close_df.index)
+    df_a200 = pd.DataFrame(above_200, index=close_df.index)
     
     sector_results = {}
     for sector_name, tickers in SECTOR_MAP.items():
