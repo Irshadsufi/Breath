@@ -155,7 +155,7 @@ def get_all_sectors_breadth():
     
     for ticker in close_df.columns:
         series = close_df[ticker].ffill()
-        if series.dropna().shape >= 200:
+        if len(series.dropna()) >= 200:
             ema10 = calculate_ema(series, 10)
             ema20 = calculate_ema(series, 20)
             ema50 = calculate_ema(series, 50)
