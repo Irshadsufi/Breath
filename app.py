@@ -191,8 +191,7 @@ def get_all_sectors_breadth():
             'A200': df_a200[avail_tickers].sum(axis=1).values
         })
         
-        min_required_stocks = max(2, int(grouped['Total_Active'].max() * 0.3))
-        grouped = grouped[grouped['Total_Active'] >= min_required_stocks].copy()
+        grouped = grouped[grouped['Total_Active'] >= 2].copy()
         
         grouped['10 EMA'] = round((grouped['A10'] / grouped['Total_Active']) * 100, 2)
         grouped['20 EMA'] = round((grouped['A20'] / grouped['Total_Active']) * 100, 2)
@@ -243,7 +242,7 @@ def create_mini_50ema_chart(df, short_name):
 row1_cols = st.columns(6)
 for idx, col in enumerate(row1_cols):
     short_name, full_name = TOP_GRID_SECTORS[idx]
-    df_mini = all_sector_data.get(full_name, pd.DataFrame()).tail(180)
+    df_mini = all_sector_data.get(full_name, pd.DataFrame()).tail(126)
     with col:
         with st.container(border=True):
             st.plotly_chart(create_mini_50ema_chart(df_mini, short_name), use_container_width=True, config={'displayModeBar': False})
@@ -251,7 +250,7 @@ for idx, col in enumerate(row1_cols):
 row2_cols = st.columns(6)
 for idx, col in enumerate(row2_cols):
     short_name, full_name = TOP_GRID_SECTORS[idx + 6]
-    df_mini = all_sector_data.get(full_name, pd.DataFrame()).tail(180)
+    df_mini = all_sector_data.get(full_name, pd.DataFrame()).tail(126)
     with col:
         with st.container(border=True):
             st.plotly_chart(create_mini_50ema_chart(df_mini, short_name), use_container_width=True, config={'displayModeBar': False})
