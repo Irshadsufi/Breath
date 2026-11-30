@@ -218,8 +218,8 @@ def create_mini_50ema_chart(df, short_name):
     latest_val = df['50 EMA'].iloc[-1]
     line_color = "#00C853" if latest_val >= 50 else "#FF3D00"
     fill_color = "rgba(0, 200, 83, 0.12)" if latest_val >= 50 else "rgba(255, 61, 0, 0.12)"
-    
-        fig.add_trace(go.Scatter(
+
+    fig.add_trace(go.Scatter(
         x=df['Date'], y=df['50 EMA'], mode='lines',
         line=dict(color=line_color, width=2), fill='tozeroy', fillcolor=fill_color,
         hovertemplate=f"<b>{short_name} 50 EMA:</b> %{{y}}%<extra></extra>"
