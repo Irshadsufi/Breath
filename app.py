@@ -232,7 +232,7 @@ def create_mini_50ema_chart(df, short_name):
     fig.add_hline(y=50, line_dash="dot", line_color="gray", line_width=0.8)
     fig.update_layout(
         title=dict(text=f"<b>{short_name}</b> ({latest_val:.0f}%)", font=dict(size=11), x=0.04, y=0.92),
-        height=95, margin=dict(l=2, r=2, t=22, b=2),
+        height=95, margin=dict(l=4, r=10, t=22, b=4),
         xaxis=dict(visible=False), yaxis=dict(visible=False, range=[0, 100]),
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
         showlegend=False, hovermode="x unified"
