@@ -273,9 +273,12 @@ def create_individual_plot(df, column_name, sma_column_name, color):
         title=f"<b>{column_name} Breadth + 10 SMA</b>", xaxis_title="Date", yaxis_title="% Stocks",
         template="plotly_white", height=310, hovermode="x unified",
         hoverlabel=dict(bgcolor="rgba(0,0,0,0)", bordercolor="rgba(0,0,0,0)", font=dict(color="#2c3e50", size=12)),
-        spikedistance=-1, xaxis=dict(showspikes=True, spikethickness=1, spikedash="dash", spikemode="across")
+        spikedistance=-1,
+        xaxis=dict(showspikes=True, spikethickness=1, spikedash="dash", spikemode="across", spikesnap="cursor"),
+        yaxis=dict(showspikes=True, spikethickness=1, spikedash="dash", spikemode="across", spikesnap="cursor")
     )
     return fig
+
 
 df_breadth_raw['Date_Parsed'] = pd.to_datetime(df_breadth_raw['Date'])
 mask = (df_breadth_raw['Date_Parsed'].dt.date >= start_filter) & (df_breadth_raw['Date_Parsed'].dt.date <= end_filter)
